@@ -4,13 +4,13 @@ import { MdOutlineCalendarMonth } from "react-icons/md";
 import { FaCheckCircle } from "react-icons/fa";
 import { MdError } from "react-icons/md";
 import { useState } from "react";
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { PhoneInput } from "react-international-phone";
 import Select from "react-select";
 import { options } from "../page/country-flag";
 import "react-international-phone/style.css";
-import { useRef } from "react";
+import { Country, State } from 'country-state-city';
 
 // import RegistrationForm from "./registration-form";
 // import Header from "../component/header";
@@ -18,38 +18,97 @@ import Footer from "../component/footer";
 import { Link } from "react-router-dom";
 
 function RegistrationForm() {
+  // --- Text & Validation States ---
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const isValid = /\S+@\S+\.\S+/.test(email);
   const textValid = fullName.trim().length >= 5;
   const [focused, setFocused] = useState(false);
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [gender, setGender] = useState("");
-  const [local, setLocal] = useState("");
-
   const [namefocused, setNameFocused] = useState(false);
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const validDOB = dateOfBirth !== "";
+
+  // --- LinkedIn (Optional) ---
   const [linkedin, setLinkedin] = useState("");
   const [linkedinFocused, setLinkedinFocused] = useState(false);
   const linkedinValid =
     linkedin === "" || /^https?:\/\/(www\.)?linkedin\.com\/.*$/i.test(linkedin);
 
+  // --- React-Select Dropdown States (Initialized to null) ---
+  const [gender, setGender] = useState(null);
+  const [country, setCountry] = useState(null);
+  const [local, setLocal] = useState(null); // This is the State/Province
+  const [education, setEducation] = useState(null);
+  const [interest, setInterest] = useState(null);
+  const [experience, setExperience] = useState(null);
+
+  // --- Phone & Textarea ---
+  const [phone, setPhone] = useState("");
+  const phoneRef = useRef(null);
+  const [motivation, setMotivation] = useState("");
+
+  // --- Form Controls & Consents ---
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentConsent, setPaymentConsent] = useState(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
-  const [country, setCountry] = useState(null);
-  const [phone, setPhone] = useState("");
-  const phoneRef = useRef(null);
+  // ==========================================
+  // DYNAMIC COUNTRY & STATE GENERATORS
+  // ==========================================
 
-  const [education, setEducation] = useState("");
+  // 1. Generate the master list of all countries once
+  const countryOptions = useMemo(() => {
+    return Country.getAllCountries().map((countryData) => ({
+      value: countryData.isoCode, // e.g., "NG", "US"
+      label: countryData.name,    // e.g., "Nigeria", "United States"
+      flag: countryData.flag      // Emoji flag
+    }));
+  }, []);
 
-  const [interest, setInterest] = useState("");
-  const [experience, setExperience] = useState("");
-  const [motivation, setMotivation] = useState("");
+  // 2. Generate the states array ONLY when a country is selected
+  const stateOptions = useMemo(() => {
+    if (!country) return []; // Return empty if no country selected
+    
+    return State.getStatesOfCountry(country.value).map((stateData) => ({
+      value: stateData.name,
+      label: stateData.name
+    }));
+  }, [country]);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  // 3. Helper to reset the State field if they change the Country mid-way
+  const handleCountryChange = (selectedOption) => {
+    setCountry(selectedOption);
+    setLocal(null); 
+  };
 
-  const validDOB = dateOfBirth !== "";
+  const genderOptions = [
+  { value: "Male", label: "Male" },
+  { value: "Female", label: "Female" }
+];
+
+const educationOptions = [
+  { value: "High School", label: "High School" },
+  { value: "OND", label: "OND" },
+  { value: "HND", label: "HND" },
+  { value: "BSc", label: "BSc" },
+  { value: "Masters", label: "Masters" },
+  { value: "PhD", label: "PhD" }
+];
+
+const trackOptions = [
+  { value: "Frontend", label: "Frontend" },
+  { value: "Backend", label: "Backend" },
+  { value: "Product-design", label: "Product Design" },
+  { value: "Product-management", label: "Product Management" },
+  { value: "Qa", label: "Quality Assurance" }
+];
+
+const experienceOptions = [
+  { value: "Beginner", label: "Beginner" },
+  { value: "Intermediate", label: "Intermediate" },
+  { value: "Expert", label: "Expert" }
+];
 
   const selectStyles = {
     control: (base, state) => ({
@@ -71,10 +130,14 @@ function RegistrationForm() {
       // your gradient will be handled by wrapper
     }),
 
-    menu: (base) => ({
-      ...base,
-      backgroundColor: "#111111",
-    }),
+    menu: (baseStyles) => ({
+    ...baseStyles,
+    backgroundColor: '#111111', // The dropdown box itself
+    borderRadius: '16px',
+    border: '1px solid #3A3A3A',
+    zIndex: 9999,               // Ensures the dropdown doesn't hide behind other inputs
+    overflow: 'hidden'
+  }),
 
     option: (base, state) => ({
       ...base,
@@ -145,88 +208,66 @@ function RegistrationForm() {
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+  e.preventDefault();
 
-    if (!canSubmit) {
-      alert("Please fill in all required fields correctly.");
-      return;
-    }
+  if (!canSubmit) {
+    alert("Please fill in all required fields correctly.");
+    return;
+  }
 
-    setIsSubmitting(true);
+  setIsSubmitting(true);
 
-    const formData = {
-      fullName,
-      email,
-      dateOfBirth,
+  // NOTE: cohortId has been removed. The backend handles this now.
+  const formData = {
+    fullName,
+    email,
+    dateOfBirth,
+    whatsappNumber: phone,
+    gender: gender?.value || gender, // Handles both react-select object or raw string
+    country: country?.label,
+    state: local?.value || local,
+    highestEducation: education?.value || education,
+    areaOfInterest: interest?.value || interest,
+    levelOfExperience: experience?.value || experience,
+    reasonForJoining: motivation,
+    agreedToFee: paymentConsent === "yes",
+    agreedToTerms: termsAccepted,
+    consentedToPrivacy: privacyAccepted,
+  };
 
-      whatsappNumber: phone,
+  try {
+    const response = await fetch(
+      "https://futureforge-api-wsre.onrender.com/api/applicants/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      }
+    );
 
-      gender,
-
-      country: country?.label,
-
-      state: local,
-
-      highestEducation: education,
-
-      areaOfInterest: interest,
-
-      levelOfExperience: experience,
-
-      reasonForJoining: motivation,
-
-      agreedToFee: paymentConsent === "yes",
-
-      agreedToTerms: termsAccepted,
-
-      consentedToPrivacy: privacyAccepted,
-
-      cohortId: "507f1f77bcf86cd799439011",
-    };
-
-    console.log("Sending Payload:", formData);
+    const text = await response.text();
+    let data;
 
     try {
-      const response = await fetch(
-        "https://futureforge-api-wsre.onrender.com/api/applicants/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(formData),
-        },
-      );
+      data = JSON.parse(text);
+    } catch {
+      data = {};
+    }
 
-      const text = await response.text();
+    if (!response.ok) {
+      throw new Error(data.message || data.error || "Registration failed");
+    }
 
-      console.log("STATUS:", response.status);
-      console.log("RAW RESPONSE:", text);
-
-      let data;
-
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = {};
-      }
-
-      if (!response.ok) {
-        throw new Error(data.message || text || "Registration failed");
-      }
-
-      console.log("SUCCESS:", data);
-
-      if (data.paymentLink) {
-        window.location.href = data.paymentLink;
-      }
-    } catch (error) {
-      console.error("ERROR:", error);
-
-      alert(error.message);
-    } // Re-enable the button if something failed
-    setIsSubmitting(false);
-  };
+    // Redirect to Paystack
+    if (data.paymentLink) {
+      window.location.href = data.paymentLink;
+    }
+  } catch (error) {
+    console.error("ERROR:", error);
+    alert(error.message);
+    setIsSubmitting(false); // Only reset if it fails
+  } 
+};
 
   return (
     <section className="font-gadugi text-white form-action min-h-screen w-full bg-gradient-to-b bg-[#0A0705] bg-[radial-gradient(150%_35%_at_35%_2%,_rgba(60,22,11,0.90)_5%,_rgba(146,64,14,0.15)_20%,_transparent_90%)] bg-no-repeat px-5 lg:px-[80px]">
@@ -369,516 +410,216 @@ function RegistrationForm() {
         </div>
 
         <div className="main-form w-[100%] lg:w-[753px] ">
-          <form
-            onSubmit={handleSubmit}
-            // //            onSubmit={async (e) => {
-            // //   e.preventDefault();
-
-            // //   if (!canSubmit) {
-            // //     alert("Please complete the form correctly.");
-            // //     return;
-            // //   }
-
-            // //               const formData = {
-            // //     fullName,
-            // //     email,
-            // //     dateOfBirth,
-
-            // //     // CHANGE THIS
-            // //     whatsappNumber: phone,
-
-            // //     gender,
-
-            // //     country: country?.label,
-
-            // //     state: local,
-
-            // //     // CHANGE THESE NAMES
-            // //     highestEducation: education,
-
-            // //     areaOfInterest: interest,
-
-            // //     levelOfExperience: experience,
-
-            // //     reasonForJoining: motivation,
-
-            // //     // CHANGE THESE TO BOOLEAN
-            // //     agreedToFee: paymentConsent === "yes",
-
-            // //     agreedToTerms: termsAccepted,
-
-            // //     consentedToPrivacy: privacyAccepted,
-
-            // //   };
-
-            // //   try {
-
-            // //     const response = await fetch(
-            // //       "https://futureforge-api-wsre.onrender.com/api/applicants/register",
-            // //       {
-            // //         method: "POST",
-
-            // //         headers:{
-            // //           "Content-Type":"application/json"
-            // //         },
-
-            // //         body:JSON.stringify(formData)
-            // //       }
-            // //     );
-
-            // //    const text = await response.text();
-
-            // // console.log("Status:", response.status);
-            // // console.log("Backend raw:", text);
-
-            // // let data;
-
-            // // try {
-            // //   data = JSON.parse(text);
-            // // } catch {
-            // //   data = {};
-            // // }
-
-            // //     if(data.paymentLink){
-
-            // //       window.location.href = data.paymentLink;
-
-            // //     }
-            // //     else{
-
-            // //       alert(
-            // //         data.message ||
-            // //         "Payment link was not generated"
-            // //       );
-
-            // //     }
-
-            // //   } catch(error){
-
-            // //     console.log(error);
-
-            // //     alert("Something went wrong");
-
-            // //   }
-
-            // // }}
-
-            // onSubmit={async(e)=>{
-
-            // e.preventDefault();
-
-            // if(!canSubmit){
-            //  alert("Please complete the form correctly.");
-            //  return;
-            // }
-
-            // const formData = {
-
-            // fullName,
-            // email,
-            // dateOfBirth,
-
-            // whatsappNumber: phone,
-
-            // gender,
-
-            // country: country?.label,
-
-            // state: local,
-
-            // highestEducation: education,
-
-            // areaOfInterest: interest,
-
-            // levelOfExperience: experience,
-
-            // reasonForJoining: motivation,
-
-            // agreedToFee: paymentConsent === "yes",
-
-            // agreedToTerms: termsAccepted,
-
-            // consentedToPrivacy: privacyAccepted,
-
-            // };
-
-            // console.log("Sending:",formData);
-
-            // try{
-
-            // const response = await fetch(
-            // "https://futureforge-api-wsre.onrender.com/api/applicants/register",
-            // {
-
-            // method:"POST",
-
-            // headers:{
-            // "Content-Type":"application/json"
-            // },
-
-            // body:JSON.stringify(formData)
-
-            // });
-
-            // const text = await response.text();
-
-            // console.log(
-            // "Backend raw:",
-            // text
-            // );
-
-            // let data;
-
-            // try{
-
-            // data = JSON.parse(text);
-
-            // }
-
-            // catch{
-
-            // alert(text);
-
-            // return;
-
-            // }
-
-            // if(data.paymentLink){
-
-            // window.location.href=data.paymentLink;
-
-            // }
-
-            // else{
-
-            // alert(
-            // data.message || "No payment link returned"
-            // );
-
-            // }
-
-            // }catch(error){
-
-            // console.log(error);
-
-            // alert("Request failed");
-
-            // }
-
-            // }}
-
-            className="flex flex-col gap-y-[38px] lg:gap-y-[32px]"
-          >
-            <fieldset className="flex flex-col lg:flex-row w-full lg:w-[full] gap-x-[16px] lg:gap-x-[20px]">
-              <legend className="p-info text-[20px] lg:text-[24px] font-[700] leading-[135%] mb-[10px] lg:mb-[20px]">
-                Personal Information
-              </legend>
-
-              <div className="input-flex flex lg:flex-col flex-col w-full lg-w-[50%] gap-y-[20px]">
-                <div className="flex flex-col gap-y-[8px] ">
-                  <label
-                    htmlFor="full-name"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Full Name
-                  </label>
-
-                  <div
-                    className={`relative w-full rounded-[24px] p-[2px] ${namefocused ? "bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)]" : fullName === "" ? "bg-[#3A3A3A]" : textValid ? "bg-green-500" : "bg-red-500"}`}
-                  >
-                    <FaRegUser className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 z-10" />
-                    {fullName !== "" &&
-                      (textValid ? (
-                        <FaCheckCircle className="absolute right-4 top-1/2 -translate-y-1/2 text-green-500 z-10" />
-                      ) : (
-                        <MdError className="absolute right-4 top-1/2 -translate-y-1/2 text-red-500 z-10" />
-                      ))}
-
-                    <input
-                      type="text"
-                      onChange={(e) => setFullName(e.target.value)}
-                      onFocus={() => setNameFocused(true)}
-                      onBlur={() => setNameFocused(false)}
-                      value={fullName}
-                      className="w-full bg-[#111111] rounded-[22px] px-4 py-3 pl-12 pr-12 text-white outline-none"
-                      placeholder="Enter your Full name"
-                      id="full-name"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-y-[8px]">
-                  <label
-                    htmlFor="dob"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Date of Birth
-                  </label>
-
-                  <div className="relative w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                    <MdOutlineCalendarMonth className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      required
-                      type="date"
-                      className=" pl-12 pr-8 w-full bg-[#111111] rounded-[22px] px-4 py-3 text-[#888788] outline-none "
-                      id="dob"
-                      value={dateOfBirth}
-                      onChange={(e) => setDateOfBirth(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-y-[8px]">
-                  <label
-                    htmlFor="gender"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Gender
-                  </label>
-                  <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                    <select
-                      name="gender"
-                      value={gender}
-                      className=" w-full bg-[#111111] rounded-[22px] px-4 py-3 text-[#888788] outline-none "
-                      id="gender"
-                      onChange={(e) => setGender(e.target.value)}
-                      required
-                    >
-                      <option value="" className="]">
-                        Select Gender
-                      </option>
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-y-[8px]">
-                  <label
-                    htmlFor="state"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    State
-                  </label>
-                  <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                    <input
-                      value={local}
-                      id="state"
-                      type="text"
-                      className=" w-full bg-[#111111] rounded-[22px] px-4 py-3 outline-none "
-                      onChange={(e) => setLocal(e.target.value)}
-                      placeholder="Please Enter your State"
-                      required
-                    />
-                  </div>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-y-10">
+  
+          {/* BLOCK 1: PERSONAL INFORMATION */}
+          <fieldset className="flex flex-col gap-y-5">
+            <legend className="text-[20px] lg:text-[24px] font-[700] mb-4">Personal Information</legend>
+            
+            {/* Full Name */}
+            <div className="flex flex-col gap-y-2">
+              <label htmlFor="full-name" className="text-[#d4d4d4] text-[14px] font-[700]">Full Name</label>
+              <div className={`relative w-full rounded-[24px] p-[2px] ${namefocused ? "bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)]" : fullName === "" ? "bg-[#3A3A3A]" : textValid ? "bg-green-500" : "bg-red-500"}`}>
+                <FaRegUser className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 z-10" />
+                <input
+                  type="text"
+                  id="full-name"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  onFocus={() => setNameFocused(true)}
+                  onBlur={() => setNameFocused(false)}
+                  className="w-full bg-[#111111] rounded-[22px] px-4 py-3 pl-12 pr-12 text-white outline-none"
+                  placeholder="Enter your Full name"
+                />
+              </div>
+            </div>
+
+            {/* Email */}
+            <div className="flex flex-col gap-y-2">
+              <label htmlFor="email" className="text-[#d4d4d4] text-[14px] font-[700]">Email</label>
+              <div className={`relative w-full rounded-[24px] p-[2px] ${focused ? "bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)]" : email === "" ? "bg-[#3A3A3A]" : isValid ? "bg-green-500" : "bg-red-500"}`}>
+                <FaRegUser className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 z-10" />
+                <input
+                  type="email"
+                  id="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  className="w-full bg-[#111111] rounded-[22px] px-4 py-3 pl-12 pr-12 text-white outline-none"
+                  placeholder="Enter your email"
+                />
+              </div>
+            </div>
+
+            {/* WhatsApp */}
+            <div className="flex flex-col gap-y-2">
+              <label htmlFor="whatsapp" className="text-[#d4d4d4] text-[14px] font-[700]">WhatsApp Number</label>
+              <div className="relative z-50 w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)]">
+                <PhoneInput
+                  className="w-full"
+                  defaultCountry={country?.value?.toLowerCase() || "ng"}
+                  value={phone === "+234 " ? "" : phone}
+                  onChange={setPhone}
+                  inputProps={{ placeholder: "Enter Whatsapp Number" }}
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          {/* BLOCK 2: DEMOGRAPHICS */}
+          <fieldset className="flex flex-col gap-y-5">
+            <legend className="text-[20px] lg:text-[24px] font-[700] mb-4">Demographics</legend>
+            <div className="flex flex-col lg:flex-row gap-5">
+              
+              {/* DOB */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/2">
+                <label htmlFor="dob" className="text-[#d4d4d4] text-[14px] font-[700]">Date of Birth</label>
+                <div className="relative w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <MdOutlineCalendarMonth className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="date"
+                    id="dob"
+                    required
+                    value={dateOfBirth}
+                    onChange={(e) => setDateOfBirth(e.target.value)}
+                    className="pl-12 pr-8 w-full bg-[#111111] rounded-[22px] px-4 py-3 text-[#888788] outline-none"
+                  />
                 </div>
               </div>
 
-              <div className="input-flex flex lg:flex-col flex-col  w-full lg-w-[50%] gap-y-[20px]">
-                <div className="flex flex-col gap-y-[8px]">
-                  <label
-                    htmlFor="email"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Email
-                  </label>
-                  <div
-                    className={`relative w-full rounded-[24px] p-[2px] ${
-                      focused
-                        ? "bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)]"
-                        : email === ""
-                          ? "bg-[#3A3A3A]"
-                          : isValid
-                            ? "bg-green-500"
-                            : "bg-red-500"
-                    }`}
-                  >
-                    <FaRegUser className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 z-10" />
-                    {email !== "" &&
-                      (isValid ? (
-                        <FaCheckCircle className="absolute right-4 top-1/2 -translate-y-1/2 text-green-500 z-10" />
-                      ) : (
-                        <MdError className="absolute right-4 top-1/2 -translate-y-1/2 text-red-500 z-10" />
-                      ))}
-
-                    <input
-                      required
-                      id="email"
-                      type="email"
-                      onChange={(e) => setEmail(e.target.value)}
-                      onFocus={() => setFocused(true)}
-                      onBlur={() => setFocused(false)}
-                      value={email}
-                      className="w-full bg-[#111111] rounded-[22px] px-4 py-3 pl-12 pr-12 text-white outline-none"
-                      placeholder="Enter your email"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-y-[8px]">
-                  <label
-                    htmlFor="whatsapp"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Whatsapp Number
-                  </label>
-                  <div className="relative z-50 w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)]">
-                    <PhoneInput
-                      className="w-full"
-                      defaultCountry={country?.value?.toLowerCase() || "ng"}
-                      value={phone === "+234 " ? "" : phone}
-                      onChange={setPhone}
-                      inputProps={{
-                        placeholder: "Enter Whatsapp Number",
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-y-[8px] ">
-                  <label
-                    htmlFor="country"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Country
-                  </label>
-                  <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                    <Select
-                      inputId="country"
-                      options={options}
-                      value={country}
-                      onChange={setCountry}
-                      styles={selectStyles}
-                      placeholder="Select Country"
-                      formatOptionLabel={(option) => (
-                        <div className="flex items-center gap-3 py-2.5">
-                          {option.flag}
-                          <span>{option.label}</span>
-                        </div>
-                      )}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-y-[8px]">
-                  <label
-                    htmlFor="education"
-                    className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%]"
-                  >
-                    Highest Level of Education
-                  </label>
-                  <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                    <select
-                      name="education"
-                      value={education}
-                      className=" w-full bg-[#111111] rounded-[22px] px-4 py-3 text-white outline-none "
-                      id="education"
-                      onChange={(e) => setEducation(e.target.value)}
-                      required
-                    >
-                      <option value="">Select Level of Education</option>
-                      <option value="High School">High School</option>
-                      <option value="OND">OND</option>
-                      <option value="HND">HND</option>
-                      <option value="BSc">Bsc</option>
-                      <option value="Masters">Masters</option>
-                      <option value="PhD">Phd</option>
-                    </select>
-                  </div>
+              {/* Gender (Now using Select) */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/2">
+                <label htmlFor="gender" className="text-[#d4d4d4] text-[14px] font-[700]">Gender</label>
+                <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <Select
+                    inputId="gender"
+                    options={genderOptions}
+                    value={genderOptions.find(opt => opt.value === gender)}
+                    onChange={(selected) => setGender(selected.value)}
+                    styles={selectStyles}
+                    placeholder="Select Gender"
+                  />
                 </div>
               </div>
-            </fieldset>
+            </div>
+          </fieldset>
 
-            <fieldset className="">
-              <legend className=" text-[24px] font-[700] leading-[135%] tracking-[0] mb-[8px]">
-                Programme Information
-              </legend>
-
-              <div className="flex flex-col gap-y-[20px]">
-                <div className="flex lg:flex-row flex-col gap-x-[20px] gap-y-[20px]  w-full">
-                  <div className="level of experience lg:w-[50%] w-full flex flex-col gap-y-[8px] ">
-                    <label
-                      htmlFor="experience"
-                      className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%] mb-[8px]"
-                    >
-                      Learning Track
-                    </label>
-
-                    <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                      <select
-                        value={interest}
-                        name="experience"
-                        className=" w-full bg-[#111111] rounded-[22px] px-4 py-3 text-white outline-none "
-                        id="experience"
-                        onChange={(e) => setInterest(e.target.value)}
-                        required
-                      >
-                        <option value="disabled">
-                          Select track of interest
-                        </option>
-                        <option value="Frontend">Frontend</option>
-                        <option value="Backend">Backend</option>
-                        <option value="Product-design">Product Design</option>
-                        <option value="Product-design">
-                          Product management
-                        </option>
-                        <option value="Qa">Quality Assurance</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="level of experience lg:w-[50%] w-full  flex flex-col gap-y-[8px] ">
-                    <label
-                      htmlFor="experience"
-                      className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%] mb-[8px]"
-                    >
-                      Level of Experience
-                    </label>
-
-                    <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                      <select
-                        required
-                        value={experience}
-                        name="experience"
-                        className=" w-full bg-[#111111] rounded-[22px] px-4 py-3 text-white outline-none "
-                        id="experience"
-                        onChange={(e) => setExperience(e.target.value)}
-                      >
-                        <option value="">Level of Experience</option>
-                        <option value="Beginner">Beginner</option>
-                        <option value="Intermediate">intermediate</option>
-                        <option value="Expert">Expert</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div className="text-area">
-                  <p className="pb-2">
-                    <label
-                      htmlFor="motivation"
-                      className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%] mb-[8px]"
-                    >
-                      Why do you want to join Future Forge
-                    </label>
-                  </p>
-                  <div className=" w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
-                    <textarea
-                      name="motivation"
-                      value={motivation}
-                      id="motivation"
-                      placeholder="Type your text here"
-                      className="rounded-[24px] block w-full bg-[#111111] rounded-[22px] px-4 py-3 text-white outline-none"
-                      rows={5}
-                      onChange={(e) => setMotivation(e.target.value)}
-                      required
-                    ></textarea>
-                  </div>
+          {/* BLOCK 3: LOCATION */}
+          <fieldset className="flex flex-col gap-y-5">
+            <legend className="text-[20px] lg:text-[24px] font-[700] mb-4">Location</legend>
+            <div className="flex flex-col lg:flex-row gap-5">
+              
+              {/* Country */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/2">
+                <label htmlFor="country" className="text-[#d4d4d4] text-[14px] font-[700]">Country</label>
+                <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <Select
+                    inputId="country"
+                    options={countryOptions}
+                    value={country}
+                    styles={selectStyles}
+                    onChange={handleCountryChange} // Using the custom handler above!
+                    placeholder="Select Country"
+                    formatOptionLabel={(option) => (
+                      <div className="flex items-center gap-3">
+                        <span>{option.flag}</span>
+                        <span>{option.label}</span>
+                      </div>
+                    )}
+                  />
                 </div>
               </div>
-            </fieldset>
 
-            <fieldset>
+              {/* State (Now using Select and disabled until country is picked) */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/2">
+                <label htmlFor="state" className="text-[#d4d4d4] text-[14px] font-[700]">State / Province</label>
+                <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <Select
+                  inputId="state"
+                  styles={selectStyles}
+                  options={stateOptions} // The dynamically generated array!
+                  value={local}
+                  onChange={setLocal}
+                  placeholder="Select State"
+                  isDisabled={!country} // Locked until a country is chosen
+                />
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          {/* BLOCK 4: PROGRAMME BACKGROUND */}
+          <fieldset className="flex flex-col gap-y-5">
+            <legend className="text-[20px] lg:text-[24px] font-[700] mb-4">Programme Information</legend>
+            
+            <div className="flex flex-col lg:flex-row gap-5">
+              {/* Education */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/3">
+                <label htmlFor="education" className="text-[#d4d4d4] text-[14px] font-[700]">Highest Education</label>
+                <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <Select
+                    inputId="education"
+                    options={educationOptions}
+                    value={educationOptions.find(opt => opt.value === education)}
+                    onChange={(selected) => setEducation(selected.value)}
+                    styles={selectStyles}
+                    placeholder="Select Education"
+                  />
+                </div>
+              </div>
+
+              {/* Track */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/3">
+                <label htmlFor="track" className="text-[#d4d4d4] text-[14px] font-[700]">Learning Track</label>
+                <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <Select
+                    inputId="track"
+                    options={trackOptions}
+                    value={trackOptions.find(opt => opt.value === interest)}
+                    onChange={(selected) => setInterest(selected.value)}
+                    styles={selectStyles}
+                    placeholder="Select Track"
+                  />
+                </div>
+              </div>
+
+              {/* Experience */}
+              <div className="flex flex-col gap-y-2 w-full lg:w-1/3">
+                <label htmlFor="experience" className="text-[#d4d4d4] text-[14px] font-[700]">Experience Level</label>
+                <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                  <Select
+                    inputId="experience"
+                    options={experienceOptions}
+                    value={experienceOptions.find(opt => opt.value === experience)}
+                    onChange={(selected) => setExperience(selected.value)}
+                    styles={selectStyles}
+                    placeholder="Select Level"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Motivation */}
+            <div className="flex flex-col gap-y-2 mt-2">
+              <label htmlFor="motivation" className="text-[#d4d4d4] text-[14px] font-[700]">Why do you want to join Future Forge?</label>
+              <div className="w-full rounded-[24px] p-[2px] bg-[#3A3A3A] focus-within:bg-gradient-to-r focus-within:from-[var(--primary-color)] focus-within:to-[var(--secondary-color)]">
+                <textarea
+                  id="motivation"
+                  required
+                  value={motivation}
+                  onChange={(e) => setMotivation(e.target.value)}
+                  rows={4}
+                  placeholder="Type your answer here..."
+                  className="block w-full bg-[#111111] rounded-[22px] px-4 py-3 text-white outline-none resize-none"
+                ></textarea>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
               <legend className="text-[#d4d4d4] text-[14px] font-[700] leading-[150%] tracking-[0.5%] mb-[8px]">
                 Linkedin Profile{" "}
                 <span className="text-[#A1A2A2]  text-[14px] font-[400] leading[150%] tracking[0.5%]">
@@ -917,7 +658,7 @@ function RegistrationForm() {
 
             <fieldset className="flex flex-col">
               <legend className="text-[#FFFFFF]  mb-[8px] text-[16px] font-[700] leading-[155%] tracking-[0.2%]  ">
-                Do you agree to pay a non-refundable administrative fee of ...
+                Do you agree to pay a non-refundable administrative fee of 2000 naira to secure your spot in the program?
               </legend>
               <div className="flex items-center gap-8">
                 <label className="flex items-center par-3 cursor-pointer">
@@ -1045,20 +786,19 @@ function RegistrationForm() {
               </div>
             </fieldset>
 
-            <button
-              type="submit"
-              disabled={!canSubmit || isSubmitting}
-              disabled={!canSubmit}
-              className={`text-[16px] font-[700] w-full py-[9px] rounded-[24px] transition-all ${
-                canSubmit
-                  ? "bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)] text-white cursor-pointer"
-                  : "bg-[#262626] text-[#737373] cursor-not-allowed"
-              }`}
-            >
-              {isSubmitting ? "Processing..." : "Proceed to payment"}
-              Proceed to payment
-            </button>
-          </form>
+          {/* Submit Button */}
+          <button
+            type="submit"
+            disabled={!canSubmit || isSubmitting}
+            className={`text-[16px] font-[700] w-full py-[16px] mt-4 rounded-[24px] transition-all ${
+              (canSubmit && !isSubmitting)
+                ? "bg-gradient-to-r from-[var(--primary-color)] to-[var(--secondary-color)] text-white cursor-pointer"
+                : "bg-[#262626] text-[#737373] cursor-not-allowed"
+            }`}
+          >
+            {isSubmitting ? "Processing..." : "Proceed to payment"}
+          </button>
+        </form>
         </div>
       </div>
       <Footer />
